@@ -70,17 +70,14 @@ _SEPARATOR_COL = (60, 71, 96)
 _PEN_OPTIONS   = [1.0, 2.0, 5.0, 10.0, 20.0, 30.0, 50.0]
 _CHUNK_KEYS    = ["auto", "1b",     "2b",      "1bar",  "2bar",   "4bar",   "4s", "8s"]
 _CHUNK_DISPLAY = ["auto", "1 beat", "2 beats", "1 bar", "2 bars", "4 bars", "4s", "8s"]
-_MELODY_MODES   = ["jigsaw", "noise", "square", "sawtooth", "palindrome", "skeleton", "skeleton_thin", "skeleton_wide"]
-_MELODY_DISPLAY = ["♩ jigsaw", "✦ noise", "□ square", "/ sawtooth", "⬡ palindrome", "∿ skeleton", "⌇ sk·thin", "≋ sk·wide"]
+_MELODY_MODES   = ["jigsaw", "noise", "palindrome", "skeleton_thin", "skeleton_wide"]
+_MELODY_DISPLAY = ["♩ jigsaw", "✦ noise", "⬡ palindrome", "⌇ rhythm", "≋ blurred"]
 _MELODY_COLORS  = [
     _PALETTE[8],   # jigsaw       — pale violet
     _PALETTE[5],   # noise        — indigo
-    _PALETTE[3],   # square       — amber
-    _PALETTE[6],   # sawtooth     — gold
     _PALETTE[7],   # palindrome   — rose gold
-    _PALETTE[4],   # skeleton     — magenta
-    _PALETTE[0],   # sk·thin      — deep red
-    _PALETTE[1],   # sk·wide      — deep purple
+    _PALETTE[0],   # rhythm       — deep red
+    _PALETTE[1],   # blurred      — deep purple
 ]
 _DD_ROW_H      = 22
 _TRAIL_COL     = (240, 242, 255)   # unified trail colour: straight line + arc
@@ -389,7 +386,7 @@ class PaletteApp:
         self._active_seg: int | None = None
         self._playing      = True
         self._mode         = "granular"   # "granular" | "original" | "palette"
-        self._synth_mode   = "jigsaw"     # "jigsaw" | "noise" | "square" | "sawtooth" | "palindrome"
+        self._synth_mode   = "jigsaw"     # "jigsaw" | "noise" | "palindrome" | "skeleton*"
         self._orig_playing = True
         self._playhead: int = 0
 

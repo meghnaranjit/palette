@@ -515,22 +515,17 @@ class LinearEngine:
 
 # ════════════════════════════════════════════════════════════ MelodyEngine
 
-_F0_HZ = 130.813   # C3 — fundamental for square/sawtooth harmonic series
-
-
 class MelodyEngine:
     """
-    Spectral synthesis (noise / square / sawtooth modes).
+    Spectral synthesis engine.
 
-    set_segment() computes one large loop buffer using the DAFx-18 method:
-    magnitude spectrum + randomised phase → seamless timbral loop with no pitch.
+    set_segment() computes a loop buffer from the segment's spectral content.
 
-      noise    — exact segment magnitude spectrum (original wind behaviour)
-      square   — harmonic series at C1, odd harmonics only (1/k amplitude)
-      sawtooth — harmonic series at C1, all harmonics (1/k amplitude)
+      noise      — segment magnitude spectrum + random phase (DAFx-18 §4)
+      palindrome — near-zero-phase IFFT with gain compensation (Välimäki et al.)
+      skeleton*  — peak-locked AM sinusoid bank at various FFT resolutions
 
-    Swapping segments is seamless: same loop length every time, playback
-    position carries over for a smooth timbral crossfade.
+    Swapping segments is seamless: playback position carries over.
     """
 
     _LOOP_SEC = 8.0   # loop duration; 8 s ≈ 352 k samples, FFT ~12 ms
@@ -543,7 +538,7 @@ class MelodyEngine:
         self._loop_pos = 0
         self._lock     = threading.Lock()
         self._muted    = True
-        self._wave_type = "noise"   # "noise" | "square" | "sawtooth"
+        self._wave_type = "noise"
         self._stream: sd.OutputStream | None = None
         self._gen      = 0   # generation counter; incremented on each set_segment call
         self._fade_in_pos = 0
@@ -552,7 +547,6 @@ class MelodyEngine:
     # ──────────────────────────────────────────────────────────── public ──
 
     def set_wave_type(self, wave_type: str) -> None:
-        """Set synthesis mode: 'noise', 'square', or 'sawtooth'."""
         self._wave_type = wave_type
 
     def set_segment(self, audio: np.ndarray, callback=None) -> None:
@@ -560,8 +554,6 @@ class MelodyEngine:
         Build a loop buffer from the segment's spectral content (background thread).
 
         noise      — segment magnitude spectrum + random phase (DAFx-18 §4)
-        square     — harmonic comb at C3, odd harmonics, segment's own FFT bins
-        sawtooth   — harmonic comb at C3, all harmonics, segment's own FFT bins
         palindrome — segment magnitude spectrum, phase zeroed → symmetric signal
 
         callback is called (from the worker thread) once the buffer is ready and
@@ -582,13 +574,8 @@ class MelodyEngine:
         seg_w = seg * np.hanning(len(seg)).astype(np.float32)
 
         def _worker() -> None:
-            if wave_type in ("skeleton", "skeleton_thin", "skeleton_wide"):
-                # Spectro-temporal modulation resynthesis: AM sinusoid bank.
-                # Window size controls the time/frequency trade-off:
-                #   thin  (256)   — high time resolution, blurry bins → fast texture
-                #   mid   (2048)  — balanced
-                #   wide  (12288) — high freq resolution, slow temporal → harmonic clarity
-                n_fft = {"skeleton_thin": 256, "skeleton_wide": 12288}.get(wave_type, 2048)
+            if wave_type in ("skeleton_thin", "skeleton_wide"):
+                n_fft = 256 if wave_type == "skeleton_thin" else 12288
                 hop_s = n_fft // 4
                 S = np.abs(librosa.stft(seg, n_fft=n_fft, hop_length=hop_s))  # (K, T)
                 T = S.shape[1]
@@ -679,55 +666,16 @@ class MelodyEngine:
                 buf = _sosfilt(sos, buf).astype(np.float32)
 
             else:
-                if wave_type == "noise":
-                    seg_pad = np.zeros(N, dtype=np.float32)
-                    seg_pad[: min(len(seg_w), N)] = seg_w[: N]
-                    Rx      = np.abs(np.fft.rfft(seg_pad))
-                    n_pos   = N // 2 - 1
-                    theta   = np.zeros(n_bins, dtype=np.float64)
-                    theta[1: n_pos + 1] = np.random.uniform(-np.pi, np.pi, n_pos)
-                    out_spec = Rx * np.exp(1j * theta)
-                    buf = np.fft.irfft(out_spec, n=N).astype(np.float32)
+                seg_pad = np.zeros(N, dtype=np.float32)
+                seg_pad[: min(len(seg_w), N)] = seg_w[: N]
+                Rx      = np.abs(np.fft.rfft(seg_pad))
+                n_pos   = N // 2 - 1
+                theta   = np.zeros(n_bins, dtype=np.float64)
+                theta[1: n_pos + 1] = np.random.uniform(-np.pi, np.pi, n_pos)
+                out_spec = Rx * np.exp(1j * theta)
+                buf = np.fft.irfft(out_spec, n=N).astype(np.float32)
 
-                else:  # square / sawtooth — subtractive synthesis
-                    # Zero-pad to N (8 s) so detuned-voice beat frequencies stay
-                    # below ~1 Hz regardless of segment length. N and n_bins are
-                    # from the outer scope (_loop_len / n_bins).
-                    seg_pad   = np.zeros(N, dtype=np.float32)
-                    seg_pad[: min(len(seg_w), N)] = seg_w[: N]
-                    seg_fft   = np.fft.rfft(seg_pad)
-                    seg_mag   = np.abs(seg_fft)
-                    smooth_k  = max(3, n_bins // 150)
-                    envelope  = np.convolve(seg_mag, np.ones(smooth_k) / smooth_k,
-                                            mode='same')
-                    # 5 detuned voices (±25 cents) — coherent phases for clean waveform shape.
-                    detunes = [2**(-25/1200), 2**(-12/1200), 1.0, 2**(12/1200), 2**(25/1200)]
-                    weights = [0.15, 0.20, 0.30, 0.20, 0.15]
-                    step    = 2 if wave_type == "square" else 1
-                    out_spec = np.zeros(n_bins, dtype=np.complex128)
-                    for detune, weight in zip(detunes, weights):
-                        k0 = max(1, round(_F0_HZ * detune * N / self.sr))
-                        k  = 1
-                        while True:
-                            dst = k * k0
-                            if dst >= n_bins:
-                                break
-                            amp = envelope[dst]
-                            if wave_type == "square":
-                                out_spec[dst] += weight * amp
-                            else:
-                                out_spec[dst] += weight * amp * ((-1) ** (k + 1))
-                            k += step
-
-                    buf = np.fft.irfft(out_spec, n=N).astype(np.float32)
-
-            # Normalise to match GranularEngine perceived loudness (peak = 0.4).
-            # Square/sawtooth are periodic waveforms with crest factor ~1–1.7×,
-            # vs noise/real audio at ~3–4×.  Peak-normalising them to 0.4 makes
-            # them 2–4× louder in RMS.  Use RMS normalisation instead so all modes
-            # sit at the same perceptual level (~0.12 RMS).
-            if wave_type in ("square", "sawtooth", "palindrome", "skeleton",
-                             "skeleton_thin", "skeleton_wide"):
+            if wave_type in ("palindrome", "skeleton_thin", "skeleton_wide"):
                 rms = float(np.sqrt(np.mean(buf ** 2)))
                 if rms > 1e-8:
                     buf *= 0.10 / rms
