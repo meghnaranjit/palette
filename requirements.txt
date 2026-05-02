@@ -1,0 +1,9 @@
+numpy
+scipy
+librosa
+scikit-learn
+umap-learn
+bokeh
+sounddevice
+soundfile
+pygame

@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=42"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "palette"
+version = "0.1.0"
+requires-python = ">=3.9"
+dependencies = [
+    "numpy",
+    "scipy",
+    "librosa",
+    "scikit-learn",
+    "umap-learn",
+    "bokeh",
+    "sounddevice",
+    "soundfile",
+    "pygame",
+]
+
+[project.scripts]
+palette = "palette.cli:main"

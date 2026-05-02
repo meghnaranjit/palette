@@ -1,0 +1,22 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(python make_icon.py)",
+      "Bash(python3 make_icon.py)",
+      "Bash(python3:*)",
+      "WebFetch(domain:www.researchgate.net)",
+      "WebFetch(domain:www.dafx.de)",
+      "WebFetch(domain:dafx.de)",
+      "WebFetch(domain:scholar.google.com)",
+      "WebFetch(domain:arxiv.org)",
+      "WebFetch(domain:www.semanticscholar.org)",
+      "WebFetch(domain:bing.com)",
+      "Bash(grep -rn \"random.walk\\\\|rand_walk\\\\|melody\\\\|phase.*cumsum\\\\|cumsum.*phase\" /Users/meghnaranjit/Documents/fun/palette/ --include=*.py)",
+      "Bash(git:*)",
+      "Bash(while read:*)",
+      "Bash(do git:*)",
+      "Bash(done)",
+      "Bash(sort -k3 -n -r)"
+    ]
+  }
+}

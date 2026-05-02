@@ -1,0 +1,7 @@
+numpy
+scipy
+librosa
+ruptures
+sounddevice
+pygame
+scikit-learn
